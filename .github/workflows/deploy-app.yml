@@ -6,6 +6,13 @@ on:
       app-name:
         required: true
         type: string
+      # Tag imutavel das imagens do app (normalmente o SHA do commit).
+      # Vazio mantem o comportamento antigo: deploy.sh usa :staging.
+      # Backward-compatible: chamadores existentes nao precisam passar.
+      image-tag:
+        required: false
+        type: string
+        default: ''
     secrets:
       SSH_HOST:
         required: true
@@ -50,10 +57,19 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           APP_NAME: ${{ inputs.app-name }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
         run: |
+          set -euo pipefail
+          # A tag entra na linha de comando remota: aceita apenas caracteres
+          # seguros de tag OCI para nao abrir injecao de shell.
+          if [[ -n "$IMAGE_TAG" && ! "$IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::image-tag invalida: '$IMAGE_TAG' (use [A-Za-z0-9._-])"
+            exit 1
+          fi
+          # IMAGE_TAG vazio e valido: deploy.sh aplica o default :staging.
           ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i ~/.ssh/id_rsa \
             "$SSH_USER@$SSH_HOST" \
-            "cd /srv/homol/scripts && ./deploy.sh --app ${APP_NAME} && docker image prune -f"
+            "cd /srv/homol/scripts && IMAGE_TAG='${IMAGE_TAG}' ./deploy.sh --app ${APP_NAME} && docker image prune -f"
 
       - name: Logout do GHCR na VPS
         if: always()
